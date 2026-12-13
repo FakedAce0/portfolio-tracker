@@ -1,4 +1,12 @@
-# Pinned to tested versions. Check for known vulnerabilities with: pip install pip-audit && pip-audit
+# Pinned to tested versions. Check for known vulnerabilities with: pip install pip-audit && pip-audit -r requirements.txt
 requests==2.34.2
 python-dotenv==1.2.4
 pytest==9.2.0
+# Web dashboard (milestone 3). Flask's own dependencies are pinned too, since Werkzeug and Jinja2 handle requests and escaping.
+flask==3.1.3
+werkzeug==3.1.9
+jinja2==3.1.6
+markupsafe==3.0.3
+itsdangerous==2.2.0
+blinker==1.9.0
+click==8.5.0

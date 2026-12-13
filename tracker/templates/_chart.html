@@ -1,0 +1,33 @@
+{# Renders a charts.Chart as inline SVG. Tooltips use native <title> elements (no JavaScript). #}
+{% macro line_chart(chart, label, direct_labels=true) %}
+<svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ label }}">
+  {% for y, text in chart.y_ticks %}
+    <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"/>
+    <text class="tick" x="{{ chart.left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ text }}</text>
+  {% endfor %}
+  {% for x, text in chart.x_ticks %}
+    <text class="tick" x="{{ x }}" y="{{ chart.height - 10 }}"
+          text-anchor="{{ 'start' if loop.first else ('end' if loop.last else 'middle') }}">{{ text }}</text>
+  {% endfor %}
+  {% for line in chart.lines %}
+    <g class="s{{ line.slot }}">
+      <path class="line" d="{{ line.path }}"/>
+      {% for p in line.points %}
+        <circle class="hit" cx="{{ p.x }}" cy="{{ p.y }}" r="6"><title>{{ p.label }}</title></circle>
+      {% endfor %}
+      {% set last = line.points[-1] %}
+      <circle class="end" cx="{{ last.x }}" cy="{{ last.y }}" r="4"/>
+      {% if direct_labels %}
+        <text class="end-label" x="{{ last.x + 8 }}" y="{{ last.y + 4 }}">{{ line.name if chart.lines|length > 1 else line.end_label }}</text>
+      {% endif %}
+    </g>
+  {% endfor %}
+</svg>
+{% if chart.lines|length > 1 %}
+<ul class="legend">
+  {% for line in chart.lines %}
+    <li><span class="swatch s{{ line.slot }}"></span>{{ line.name }} <span class="muted">{{ line.end_label }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}

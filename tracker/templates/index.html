@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "_chart.html" import line_chart %}
+{% block content %}
+
+{% if report %}
+  <p class="muted">Prices {{ report.start_date }} to {{ report.end_date }}. History assumes today's share counts were held for the whole window.</p>
+
+  <section class="tiles">
+    <div class="tile"><span class="label">Market value</span><span class="value">{{ report.market_value | money }}</span></div>
+    <div class="tile"><span class="label">1-day</span><span class="value">{{ report.day_return | pct }}</span></div>
+    <div class="tile"><span class="label">Period return</span><span class="value">{{ report.period_return | pct }}</span></div>
+    <div class="tile"><span class="label">Volatility (ann.)</span><span class="value">{{ report.volatility | pct(false) }}</span></div>
+    <div class="tile"><span class="label">Max drawdown</span><span class="value">{{ report.max_drawdown | pct }}</span></div>
+    <div class="tile"><span class="label">Gain vs cost</span><span class="value">{{ report.gain | money }}</span>
+      <span class="sub">{{ report.gain_pct | pct }}</span></div>
+  </section>
+
+  {% set top = report.holdings[0] %}
+  {% if top.weight > 0.40 %}
+    <p class="flash warn" role="status"><strong>Concentration:</strong> {{ top.symbol }} is {{ '%.1f' % (top.weight * 100) }}% of the portfolio.</p>
+  {% endif %}
+
+  {% if value_chart %}
+  <section>
+    <h2>Portfolio value</h2>
+    {{ line_chart(value_chart, "Portfolio value over time") }}
+  </section>
+  {% endif %}
+
+  {% if index_chart %}
+  <section>
+    <h2>Holdings, indexed to 100</h2>
+    <p class="muted">Each line starts at 100 so holdings with different prices can be compared. 110 means up 10%.</p>
+    {{ line_chart(index_chart, "Each holding's price indexed to 100", direct_labels=index_chart.lines|length <= 4) }}
+  </section>
+  {% endif %}
+
+  <section>
+    <h2>Holdings</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Symbol</th><th class="num">Shares</th><th class="num">Last close</th><th class="num">Value</th>
+        <th class="num">Weight</th><th class="num">1-day</th><th class="num">Period</th>
+        <th class="num">Vol (ann.)</th><th class="num">Max DD</th><th class="num">Vs cost</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for h in report.holdings %}
+        <tr>
+          <td><strong>{{ h.symbol }}</strong></td>
+          <td class="num">{{ '%g' % h.shares }}</td>
+          <td class="num">{{ h.last_close | money }}</td>
+          <td class="num">{{ h.market_value | money }}</td>
+          <td class="num">{{ '%.1f' % (h.weight * 100) }}%</td>
+          <td class="num">{{ h.day_return | pct }}</td>
+          <td class="num">{{ h.period_return | pct }}</td>
+          <td class="num">{{ h.volatility | pct(false) }}</td>
+          <td class="num">{{ h.max_drawdown | pct }}</td>
+          <td class="num">{{ h.gain_pct | pct }}</td>
+          <td>
+            <form method="post" action="{{ url_for('delete_holding', symbol=h.symbol) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="link" type="submit">Remove</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <td>Total</td><td></td><td></td><td class="num">{{ report.market_value | money }}</td><td class="num">100.0%</td>
+        <td class="num">{{ report.day_return | pct }}</td><td class="num">{{ report.period_return | pct }}</td>
+        <td class="num">{{ report.volatility | pct(false) }}</td><td class="num">{{ report.max_drawdown | pct }}</td>
+        <td class="num">{{ report.gain_pct | pct }}</td><td></td>
+      </tr></tfoot>
+    </table>
+    </div>
+  </section>
+
+{% else %}
+  <p class="flash warn" role="status">{{ error }}</p>
+  {% if holdings %}
+  <section>
+    <h2>Holdings</h2>
+    <table>
+      <thead><tr><th>Symbol</th><th class="num">Shares</th><th class="num">Cost / share</th><th></th></tr></thead>
+      <tbody>
+      {% for h in holdings %}
+        <tr>
+          <td><strong>{{ h.symbol }}</strong></td>
+          <td class="num">{{ '%g' % h.shares }}</td>
+          <td class="num">{{ h.cost_basis | money }}</td>
+          <td>
+            <form method="post" action="{{ url_for('delete_holding', symbol=h.symbol) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="link" type="submit">Remove</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+{% endif %}
+
+<section>
+  <h2>Add or update a holding</h2>
+  <form class="add" method="post" action="{{ url_for('add_holding') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Symbol <input name="symbol" required maxlength="10" pattern="[A-Za-z0-9.\-]{1,10}" placeholder="AAPL"></label>
+    <label>Shares <input name="shares" required inputmode="decimal" placeholder="10"></label>
+    <label>Cost / share <input name="cost" inputmode="decimal" placeholder="optional"></label>
+    <button type="submit">Save</button>
+  </form>
+  <p class="muted">Prices are fetched from the terminal (<code>python cli.py fetch</code>) to stay within the free API limit.</p>
+</section>
+
+{% endblock %}

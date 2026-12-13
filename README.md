@@ -1,8 +1,8 @@
 # Portfolio Tracker
 
-Tracks a stock portfolio: pulls daily prices from the Alpha Vantage API, stores them in SQLite, and (in later milestones) calculates returns, volatility and allocation, serves a Flask dashboard, and writes an AI summary.
+Tracks a stock portfolio: pulls daily prices from the Alpha Vantage API, stores them in SQLite, calculates returns, volatility and allocation, and shows them on a local Flask dashboard. (Coming next: an AI-written portfolio summary.)
 
-**Status:** Milestones 1–2 of 5 done (API + SQL storage, portfolio analytics).
+**Status:** Milestones 1–3 of 5 done (API + SQL storage, portfolio analytics, web dashboard).
 
 ## Setup (macOS)
 
@@ -12,6 +12,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then paste your Alpha Vantage key into .env
+python -c "import secrets; print(secrets.token_hex(32))"   # paste the output into .env as SECRET_KEY=...
 ```
 
 Get a free key at https://www.alphavantage.co/support/api-key
@@ -28,6 +29,14 @@ python cli.py stats                       # returns, volatility, drawdown, alloc
 python -m pytest                          # run tests (offline)
 ```
 
+## Dashboard
+
+```bash
+python app.py
+```
+
+Then open http://127.0.0.1:5000. The page shows summary tiles (value, returns, volatility, drawdown, gain vs cost), a concentration warning above 40%, a portfolio-value chart, each holding indexed to 100, and the holdings table. Holdings can be added, updated and removed from the page; prices are still fetched from the terminal with `python cli.py fetch` so the page never spends the API's daily quota.
+
 ## Architecture
 
 ```
@@ -37,6 +46,11 @@ tracker/alpha_vantage.py  API client + JSON parser (handles Alpha Vantage's in-b
 tracker/db.py           SQLite access: holdings, prices, fetch_log
 tracker/validation.py   ticker/position validation, secret redaction
 tracker/analytics.py    returns, volatility, max drawdown, allocation, portfolio report
+tracker/charts.py       server-side SVG line charts (no JavaScript)
+tracker/web.py          Flask app: routes, CSRF, security headers
+tracker/templates/      Jinja templates (autoescaped)
+tracker/static/         stylesheet (light and dark mode)
+app.py                  starts the dashboard on 127.0.0.1:5000
 tracker/schema.sql      table definitions
 tests/                  offline tests using a saved sample response
 ```
@@ -63,7 +77,13 @@ Portfolio-level history assumes today's share counts were held for the whole win
 - **Input validation:** tickers must match `[A-Z0-9.-]`, 1–10 characters; share counts and cost basis must be positive numbers. Validation runs in the data layer, so every caller is covered.
 - **Network:** HTTPS only, 30-second timeout, response body checked for API error messages.
 - **Dependencies:** pinned in `requirements.txt`; check for known vulnerabilities with `pip install pip-audit && pip-audit`.
-- **Tests:** `tests/test_security.py` checks that the key never leaks, bad input is rejected, and injection strings are treated as data.
+- **Web dashboard:**
+  - Listens on `127.0.0.1` only and never runs Flask's debug mode (its debugger can run code from the browser).
+  - `SECRET_KEY` comes from `.env`; the app refuses to start without a key of at least 32 characters.
+  - Every form carries a CSRF token stored in the signed session and checked with a constant-time compare; the session cookie is `HttpOnly` and `SameSite=Strict`.
+  - Jinja autoescaping renders all user input as text. Charts are drawn as SVG on the server, so the Content-Security-Policy allows no scripts at all (`default-src 'none'`) and loads nothing from other sites.
+  - Also sends `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and `no-store`, caps request bodies at 16 KB, and shows a plain error page instead of a traceback.
+- **Tests:** `tests/test_security.py` checks that the key never leaks, bad input is rejected, and injection strings are treated as data. `tests/test_web.py` checks CSRF rejection, escaping, headers, cookie flags and the startup key check.
 
 ## Notes
 
