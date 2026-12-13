@@ -13,11 +13,17 @@ def normalize_symbol(symbol: str) -> str:
     return s
 
 
+# Far above any real position, low enough that totals can't overflow to infinity.
+MAX_SHARES = 1_000_000_000
+MAX_COST_PER_SHARE = 10_000_000
+
+
 def validate_position(shares: float, cost_basis: float | None) -> None:
-    if not (shares > 0) or shares != shares or shares == float("inf"):
-        raise ValueError("Shares must be a positive number")
-    if cost_basis is not None and (not (cost_basis > 0) or cost_basis == float("inf")):
-        raise ValueError("Cost basis must be a positive number")
+    # Written as range checks so NaN (which fails every comparison) and infinity are rejected too.
+    if not 0 < shares <= MAX_SHARES:
+        raise ValueError(f"Shares must be a positive number no larger than {MAX_SHARES:,}")
+    if cost_basis is not None and not 0 < cost_basis <= MAX_COST_PER_SHARE:
+        raise ValueError(f"Cost basis must be a positive number no larger than {MAX_COST_PER_SHARE:,}")
 
 
 def redact(text: str, secret: str | None) -> str:

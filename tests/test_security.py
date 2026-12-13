@@ -46,10 +46,18 @@ def conn():
     c.close()
 
 
-@pytest.mark.parametrize("shares,cost", [(0, None), (-5, None), (float("nan"), None), (1, -10), (1, 0)])
+@pytest.mark.parametrize("shares,cost", [
+    (0, None), (-5, None), (float("nan"), None), (float("inf"), None), (1e308, None), (1_000_000_001, None),
+    (1, -10), (1, 0), (1, float("nan")), (1, float("inf")), (1, 1e308),
+])
 def test_bad_positions_rejected(conn, shares, cost):
     with pytest.raises(ValueError):
         db.upsert_holding(conn, "AAPL", shares, cost)
+
+
+def test_largest_allowed_position_is_accepted(conn):
+    db.upsert_holding(conn, "AAPL", 1_000_000_000, 10_000_000)
+    assert db.list_holdings(conn)[0]["shares"] == 1_000_000_000
 
 
 def test_sql_injection_is_treated_as_data(conn):
