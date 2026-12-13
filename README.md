@@ -45,7 +45,7 @@ The summary covers what moved, concentration risk and volatility. It works with 
 For an AI-written version, get a free key at https://aistudio.google.com/apikey, add `GEMINI_API_KEY=...` to `.env`, restart, and press **Write AI summary** (or run `python cli.py summary`).
 
 - **Code does the math.** The model receives already-formatted figures and only words them.
-- **Replies are checked.** A reply with a figure that was not calculated, a reversed "rose"/"fell", or a dollar amount is discarded and the code-written summary stays. The check cannot catch a real figure attached to the wrong holding, so the table remains the source of truth.
+- **Replies are checked.** A reply is discarded, and the code-written summary stays, if it has a figure that was not calculated, a reversed "rose"/"fell" (including "a 2% gain" or "+2%" forms), a dollar amount, a move given to the wrong stock in the form the prompt asks for ("MSFT fell 2.93%"), or if it leaves out the latest day's biggest rise or fall. A wrong pairing in looser wording can still slip through, so the table remains the source of truth. Each discarded reply counts toward the daily limit, and the reason is saved in `llm_log`.
 - **Data sent:** tickers, percentages, dates and the number of trading days. No share counts or dollar amounts. On Gemini's free tier Google may use this data to improve its products; requests are sent with `store: false`.
 - **Cost controls:** requests happen only when you ask, unchanged data reuses the saved text, at most 20 attempts per 24 hours (`LLM_DAILY_LIMIT`), one attempt per click, and capped output length.
 

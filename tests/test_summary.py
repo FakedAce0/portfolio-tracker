@@ -10,6 +10,7 @@ from tracker.web import create_app
 
 KEY = "test-gemini-key-123456"
 SECRET = "x" * 64
+GOOD = "AAPL rose 5.77% and MSFT fell 2.93% on the latest day. AAPL is 87.2% of the portfolio."
 
 
 def _bars(closes):
@@ -65,7 +66,7 @@ def api(monkeypatch):
     """Replaces the network. Set api.response; api.calls records each request."""
     class Api:
         calls = []
-        response = _reply("AAPL is the largest holding.")
+        response = _reply(GOOD)
 
     def post(url, **kwargs):
         Api.calls.append((url, kwargs))
@@ -129,6 +130,72 @@ def test_rejects_figures_not_from_the_facts(facts, text):
     assert summary.check_numbers(text, facts) is not None
 
 
+@pytest.mark.parametrize("text", [
+    "AAPL fell 2.93% on the latest day.",          # MSFT's fall given to AAPL
+    "MSFT rose 5.77% on the latest day.",          # AAPL's rise given to MSFT
+    "The portfolio rose 5.77% on the latest day.", # a holding's move given to the portfolio
+    "AAPL is up 87.2%.",                           # a weight presented as a move
+    "MSFT's 2.93% gain led the day.",              # reversed, noun form
+    "AAPL saw a decline of 5.77%.",                # reversed, noun form
+    "MSFT returned -2.93% and AAPL +5.77%.",       # signs instead of rose/fell
+])
+def test_rejects_moves_on_the_wrong_subject_or_reversed(facts, text):
+    assert summary.check_numbers(text, facts) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "MSFT shares also fell 2.93%, while AAPL on the latest day rose 5.77%.",
+    "AAPL rose and MSFT fell 2.93%.",                # the figure belongs to the nearer ticker
+    "The portfolio's value rose 4.57% on the latest day and 8.53% over the period.",
+    "MSFT makes up 12.8% of the portfolio and is down 0.50% for the period.",
+    "AAPL was down 0.98% from its peak at one point.",
+    "MSFT's 2.93% drop was the day's biggest fall.",
+])
+def test_accepts_moves_on_the_right_subject(facts, text):
+    assert summary.check_numbers(text, facts) is None
+
+
+def test_makes_up_is_a_weight_not_a_rise(facts):
+    # Before the fix, a weight that happened to equal a fall ("fell 12.80%") read as "up 12.8%" reversed.
+    facts["holdings"][0]["latest_day"] = "fell 12.80%"
+    assert summary.check_numbers("MSFT makes up 12.8% of the portfolio.", facts) is None
+
+
+# ---------- coverage: the reply must name the day's movers ----------
+
+def test_reply_that_names_no_movers_is_rejected(conn, facts, api):
+    # The first live summary did this: right figures, but no stock named.
+    api.response = _reply("The portfolio rose 4.57% on the latest day and 8.53% over the period.")
+    with pytest.raises(summary.SummaryError):
+        _ask(conn, facts)
+    message = conn.execute("SELECT message FROM llm_log").fetchone()["message"]
+    assert "AAPL" in message and "biggest rise" in message
+
+
+def test_both_movers_must_be_named(facts):
+    assert "MSFT" in summary.check_reply("AAPL rose 5.77% on the latest day.", facts)
+    assert summary.check_reply(GOOD, facts) is None
+
+
+def test_single_holding_has_no_movers_to_name(tmp_path):
+    conn = db.connect(tmp_path / "one.db")
+    db.init_db(conn)
+    db.upsert_holding(conn, "AAPL", 1)
+    db.save_prices(conn, "AAPL", _bars([100, 101]))
+    facts = summary.build_facts(analytics.build_report(conn))
+    assert "latest_day_movers" not in facts
+    assert summary.check_reply("The portfolio rose 1.00% over 2 trading days.", facts) is None
+
+
+def test_plain_summary_passes_the_full_check(facts):
+    assert summary.check_reply("\n".join(summary.plain_summary(facts)), facts) is None
+
+
+def test_prompt_asks_for_movers_and_version_was_bumped():
+    assert "latest_day_movers" in summary.SYSTEM_PROMPT and "ticker" in summary.SYSTEM_PROMPT
+    assert summary.PROMPT_VERSION >= 2   # v1 summaries named no stocks; they must not be reused
+
+
 def test_tickers_with_digits_are_not_treated_as_figures(facts):
     facts["holdings"][1]["symbol"] = "0700.HK"
     assert summary.check_numbers("0700.HK fell 2.93%.", facts) is None
@@ -137,7 +204,7 @@ def test_tickers_with_digits_are_not_treated_as_figures(facts):
 # ---------- API call, key and cost controls ----------
 
 def test_request_shape_and_key_stays_in_header(conn, facts, api):
-    assert _ask(conn, facts) == "AAPL is the largest holding."
+    assert _ask(conn, facts) == GOOD
     url, kwargs = api.calls[0]
     assert KEY not in url and KEY not in json.dumps(kwargs["json"])
     assert kwargs["headers"] == {"x-goog-api-key": KEY}
@@ -226,9 +293,9 @@ def test_page_load_never_calls_the_api(path, api):
 
 
 def test_button_writes_summary_and_output_is_escaped(path, api):
-    api.response = _reply("AAPL leads. <script>alert()</script>")
+    api.response = _reply("AAPL rose 5.77%, MSFT fell 2.93%. <script>alert()</script>")
     html = _post_summary(_client(path, KEY)).get_data(as_text=True)
-    assert "AAPL leads." in html and "<script>" not in html and "&lt;script&gt;" in html
+    assert "MSFT fell 2.93%" in html and "<script>" not in html and "&lt;script&gt;" in html
     assert "Not investment advice" in html
 
 
