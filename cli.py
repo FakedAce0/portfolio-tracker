@@ -16,6 +16,7 @@ import time
 
 from tracker import analytics, config, db
 from tracker.alpha_vantage import AlphaVantageError, fetch_daily, parse_daily
+from tracker.validation import normalize_symbol, redact
 
 
 def cmd_init(conn, args):
@@ -45,7 +46,7 @@ def cmd_holdings(conn, args):
 
 
 def cmd_fetch(conn, args):
-    symbols = [args.symbol.upper()] if args.symbol else [r["symbol"] for r in db.list_holdings(conn)]
+    symbols = [normalize_symbol(args.symbol)] if args.symbol else [r["symbol"] for r in db.list_holdings(conn)]
     if not symbols:
         print("No holdings to fetch. Add one first.")
         return
@@ -60,8 +61,9 @@ def cmd_fetch(conn, args):
             print(f"{symbol}: saved {n} days ({bars[0]['date']} to {bars[-1]['date']})")
         except Exception as exc:  # keep going if one symbol fails
             failures += 1
-            db.log_fetch(conn, symbol, 0, "error", str(exc))
-            print(f"{symbol}: FAILED - {exc}", file=sys.stderr)
+            msg = redact(str(exc), config.API_KEY)  # never print or store the key
+            db.log_fetch(conn, symbol, 0, "error", msg)
+            print(f"{symbol}: FAILED - {msg}", file=sys.stderr)
     if failures:
         sys.exit(1)
 
@@ -137,6 +139,9 @@ def main(argv=None):
     db.init_db(conn)  # safe to run every time; tables use IF NOT EXISTS
     try:
         args.func(conn, args)
+    except ValueError as exc:  # bad input, e.g. an invalid ticker or negative shares
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(2)
     finally:
         conn.close()
 

@@ -1,3 +1,4 @@
-requests>=2.31
-python-dotenv>=1.0
-pytest>=8.0
+# Pinned to tested versions. Check for known vulnerabilities with: pip install pip-audit && pip-audit
+requests==2.34.2
+python-dotenv==1.2.4
+pytest==9.2.0

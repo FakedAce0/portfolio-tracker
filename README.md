@@ -35,6 +35,7 @@ cli.py                  command-line entry point
 tracker/config.py       reads settings from .env
 tracker/alpha_vantage.py  API client + JSON parser (handles Alpha Vantage's in-body errors)
 tracker/db.py           SQLite access: holdings, prices, fetch_log
+tracker/validation.py   ticker/position validation, secret redaction
 tracker/analytics.py    returns, volatility, max drawdown, allocation, portfolio report
 tracker/schema.sql      table definitions
 tests/                  offline tests using a saved sample response
@@ -54,6 +55,15 @@ Tables: `holdings` (what you own), `prices` (one row per symbol per trading day,
 | Vs cost | Market value / (shares × cost basis) − 1 |
 
 Portfolio-level history assumes today's share counts were held for the whole window. Portfolio volatility is usually lower than the average holding's, because the holdings don't all move together (diversification).
+
+## Security
+
+- **Secrets:** the API key is read from `.env` (git-ignored) and never hard-coded. Error messages are redacted before they are printed or written to `fetch_log`, because HTTP library errors include the request URL and its `apikey` parameter.
+- **SQL injection:** every query uses parameter binding (`?`); user input is never formatted into SQL.
+- **Input validation:** tickers must match `[A-Z0-9.-]`, 1–10 characters; share counts and cost basis must be positive numbers. Validation runs in the data layer, so every caller is covered.
+- **Network:** HTTPS only, 30-second timeout, response body checked for API error messages.
+- **Dependencies:** pinned in `requirements.txt`; check for known vulnerabilities with `pip install pip-audit && pip-audit`.
+- **Tests:** `tests/test_security.py` checks that the key never leaks, bad input is rejected, and injection strings are treated as data.
 
 ## Notes
 

@@ -2,6 +2,8 @@
 import sqlite3
 from pathlib import Path
 
+from tracker.validation import normalize_symbol, validate_position
+
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
@@ -23,6 +25,8 @@ def init_db(conn: sqlite3.Connection) -> None:
 # ---------- holdings ----------
 
 def upsert_holding(conn, symbol: str, shares: float, cost_basis: float | None = None) -> None:
+    symbol = normalize_symbol(symbol)
+    validate_position(shares, cost_basis)
     conn.execute(
         """
         INSERT INTO holdings (symbol, shares, cost_basis) VALUES (?, ?, ?)
@@ -35,7 +39,7 @@ def upsert_holding(conn, symbol: str, shares: float, cost_basis: float | None = 
 
 
 def remove_holding(conn, symbol: str) -> int:
-    cur = conn.execute("DELETE FROM holdings WHERE symbol = ?", (symbol.upper(),))
+    cur = conn.execute("DELETE FROM holdings WHERE symbol = ?", (normalize_symbol(symbol),))
     conn.commit()
     return cur.rowcount
 
@@ -57,7 +61,7 @@ def save_prices(conn, symbol: str, bars: list[dict]) -> int:
             close = excluded.close, volume = excluded.volume,
             fetched_at = datetime('now')
         """,
-        [{**bar, "symbol": symbol.upper()} for bar in bars],
+        [{**bar, "symbol": normalize_symbol(symbol)} for bar in bars],
     )
     conn.commit()
     return len(bars)
@@ -86,7 +90,10 @@ def latest_prices(conn) -> list[sqlite3.Row]:
 
 
 def price_history(conn, symbols: list[str]) -> dict[str, dict[str, float]]:
-    """Closing prices as {symbol: {date: close}} for the given symbols."""
+    """Closing prices as {symbol: {date: close}} for the given symbols.
+
+    The IN (...) list is built from '?' placeholders only; values are still bound as parameters.
+    """
     history: dict[str, dict[str, float]] = {s: {} for s in symbols}
     if not symbols:
         return history

@@ -1,6 +1,8 @@
 """Client for Alpha Vantage's TIME_SERIES_DAILY endpoint."""
 import requests
 
+from tracker.validation import normalize_symbol, redact
+
 BASE_URL = "https://www.alphavantage.co/query"
 
 
@@ -13,14 +15,18 @@ def fetch_daily(symbol: str, api_key: str, session: requests.Session | None = No
     if not api_key:
         raise AlphaVantageError("ALPHA_VANTAGE_API_KEY is not set. Add it to your .env file.")
     http = session or requests
-    resp = http.get(
-        BASE_URL,
-        params={"function": "TIME_SERIES_DAILY", "symbol": symbol.upper(),
-                "outputsize": "compact", "apikey": api_key},
-        timeout=30,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    try:
+        resp = http.get(
+            BASE_URL,
+            params={"function": "TIME_SERIES_DAILY", "symbol": normalize_symbol(symbol),
+                    "outputsize": "compact", "apikey": api_key},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        # requests' error messages include the full URL, which contains the API key.
+        raise AlphaVantageError(redact(str(exc), api_key)) from None
 
 
 def parse_daily(payload: dict) -> list[dict]:
@@ -30,7 +36,7 @@ def parse_daily(payload: dict) -> list[dict]:
     """
     for key in ("Error Message", "Note", "Information"):
         if key in payload:
-            raise AlphaVantageError(payload[key])
+            raise AlphaVantageError(redact(str(payload[key]), None))
 
     series = payload.get("Time Series (Daily)")
     if not isinstance(series, dict):
