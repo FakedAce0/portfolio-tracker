@@ -16,7 +16,7 @@ import sys
 import time
 
 from tracker import analytics, config, db, summary
-from tracker.alpha_vantage import AlphaVantageError, fetch_daily, parse_daily
+from tracker.alpha_vantage import fetch_daily, parse_daily
 from tracker.validation import normalize_symbol, redact
 
 
@@ -27,12 +27,13 @@ def cmd_init(conn, args):
 
 def cmd_add(conn, args):
     db.upsert_holding(conn, args.symbol, args.shares, args.cost)
-    print(f"Saved {args.symbol.upper()}: {args.shares} shares")
+    print(f"Saved {normalize_symbol(args.symbol)}: {args.shares:g} shares")
 
 
 def cmd_remove(conn, args):
     n = db.remove_holding(conn, args.symbol)
-    print(f"Removed {args.symbol.upper()}" if n else f"{args.symbol.upper()} not found")
+    symbol = normalize_symbol(args.symbol)
+    print(f"Removed {symbol}" if n else f"{symbol} not found")
 
 
 def cmd_holdings(conn, args):
@@ -88,11 +89,7 @@ def _pct(x, sign=True):
 
 
 def cmd_stats(conn, args):
-    try:
-        rep = analytics.build_report(conn)
-    except ValueError as exc:
-        print(exc)
-        return
+    rep = analytics.build_report(conn)
     print(f"Window: {rep.start_date} to {rep.end_date}\n")
     print(f"{'SYMBOL':<8}{'VALUE':>12}{'WEIGHT':>9}{'1-DAY':>9}{'PERIOD':>10}"
           f"{'VOL(ANN)':>10}{'MAX DD':>9}{'VS COST':>10}{'GAIN $':>12}")
@@ -111,11 +108,7 @@ def cmd_stats(conn, args):
 
 
 def cmd_summary(conn, args):
-    try:
-        facts = summary.build_facts(analytics.build_report(conn))
-    except ValueError as exc:
-        print(exc)
-        return
+    facts = summary.build_facts(analytics.build_report(conn))
     if config.GEMINI_API_KEY:
         try:
             text = summary.ai_summary(conn, facts, config.GEMINI_API_KEY, config.GEMINI_MODEL, config.LLM_DAILY_LIMIT)
@@ -158,7 +151,7 @@ def main(argv=None):
     db.init_db(conn)  # safe to run every time; tables use IF NOT EXISTS
     try:
         args.func(conn, args)
-    except ValueError as exc:  # bad input, e.g. an invalid ticker or negative shares
+    except ValueError as exc:  # bad input (invalid ticker, negative shares) or no price data yet
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(2)
     finally:
