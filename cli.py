@@ -9,12 +9,13 @@ Usage:
     python cli.py fetch MSFT                Fetch one symbol
     python cli.py show                      Latest close and market value per holding
     python cli.py stats                     Returns, volatility, drawdown and allocation
+    python cli.py summary                   Plain-English summary (AI-written if GEMINI_API_KEY is set)
 """
 import argparse
 import sys
 import time
 
-from tracker import analytics, config, db
+from tracker import analytics, config, db, summary
 from tracker.alpha_vantage import AlphaVantageError, fetch_daily, parse_daily
 from tracker.validation import normalize_symbol, redact
 
@@ -105,8 +106,25 @@ def cmd_stats(conn, args):
           f"{_pct(rep.period_return):>10}{_pct(rep.volatility, sign=False):>10}{_pct(rep.max_drawdown):>9}"
           f"{_pct(rep.gain_pct):>10}{gain:>12}")
     top = rep.holdings[0]
-    if top.weight > 0.40:
+    if top.weight > analytics.CONCENTRATION_LIMIT:
         print(f"\nConcentration: {top.symbol} is {top.weight * 100:.1f}% of the portfolio.")
+
+
+def cmd_summary(conn, args):
+    try:
+        facts = summary.build_facts(analytics.build_report(conn))
+    except ValueError as exc:
+        print(exc)
+        return
+    if config.GEMINI_API_KEY:
+        try:
+            text = summary.ai_summary(conn, facts, config.GEMINI_API_KEY, config.GEMINI_MODEL, config.LLM_DAILY_LIMIT)
+            print(f"AI summary ({config.GEMINI_MODEL}). Not investment advice.\n\n{text}")
+            return
+        except summary.SummaryError as exc:
+            print(f"{exc} {exc.detail}".strip(), file=sys.stderr)
+    print("Summary written by code (no AI):\n")
+    print("\n\n".join(summary.plain_summary(facts)))
 
 
 def main(argv=None):
@@ -133,6 +151,7 @@ def main(argv=None):
 
     sub.add_parser("show").set_defaults(func=cmd_show)
     sub.add_parser("stats").set_defaults(func=cmd_stats)
+    sub.add_parser("summary").set_defaults(func=cmd_summary)
 
     args = parser.parse_args(argv)
     conn = db.connect(config.DB_PATH)

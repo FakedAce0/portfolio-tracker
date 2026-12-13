@@ -1,8 +1,8 @@
 # Portfolio Tracker
 
-Tracks a stock portfolio: pulls daily prices from the Alpha Vantage API, stores them in SQLite, calculates returns, volatility and allocation, and shows them on a local Flask dashboard. (Coming next: an AI-written portfolio summary.)
+Tracks a stock portfolio: pulls daily prices from the Alpha Vantage API, stores them in SQLite, calculates returns, volatility and allocation, and shows them on a local Flask dashboard with a plain-English summary (optionally AI-written).
 
-**Status:** Milestones 1–3 of 5 done (API + SQL storage, portfolio analytics, web dashboard).
+**Status:** Milestones 1–4 of 5 done (API + SQL storage, portfolio analytics, web dashboard, AI summary).
 
 ## Setup (macOS)
 
@@ -26,6 +26,7 @@ python cli.py holdings                    # list holdings
 python cli.py fetch                       # pull ~100 days of daily prices per holding
 python cli.py show                        # latest close and market value
 python cli.py stats                       # returns, volatility, drawdown, allocation
+python cli.py summary                     # plain-English summary
 python -m pytest                          # run tests (offline)
 ```
 
@@ -37,6 +38,17 @@ python app.py
 
 Then open http://127.0.0.1:5000. The page shows summary tiles (value, returns, volatility, drawdown, gain vs cost), a concentration warning above 40%, a portfolio-value chart, each holding indexed to 100, and the holdings table. Holdings can be added, updated and removed from the page; prices are still fetched from the terminal with `python cli.py fetch` so the page never spends the API's daily quota.
 
+## Summary
+
+The summary covers what moved, concentration risk and volatility. It works with no extra setup: code writes it from the calculated numbers.
+
+For an AI-written version, get a free key at https://aistudio.google.com/apikey, add `GEMINI_API_KEY=...` to `.env`, restart, and press **Write AI summary** (or run `python cli.py summary`).
+
+- **Code does the math.** The model receives already-formatted figures and only words them.
+- **Replies are checked.** A reply with a figure that was not calculated, a reversed "rose"/"fell", or a dollar amount is discarded and the code-written summary stays. The check cannot catch a real figure attached to the wrong holding, so the table remains the source of truth.
+- **Data sent:** tickers, percentages, dates and the number of trading days. No share counts or dollar amounts. On Gemini's free tier Google may use this data to improve its products; requests are sent with `store: false`.
+- **Cost controls:** requests happen only when you ask, unchanged data reuses the saved text, at most 20 attempts per 24 hours (`LLM_DAILY_LIMIT`), one attempt per click, and capped output length.
+
 ## Architecture
 
 ```
@@ -46,6 +58,8 @@ tracker/alpha_vantage.py  API client + JSON parser (handles Alpha Vantage's in-b
 tracker/db.py           SQLite access: holdings, prices, fetch_log
 tracker/validation.py   ticker/position validation, secret redaction
 tracker/analytics.py    returns, volatility, max drawdown, allocation, portfolio report
+tracker/summary.py      summary facts, number check, saved summaries, daily cap
+tracker/gemini.py       Gemini API client
 tracker/charts.py       server-side SVG line charts (no JavaScript)
 tracker/web.py          Flask app: routes, CSRF, security headers
 tracker/templates/      Jinja templates (autoescaped)
@@ -55,7 +69,7 @@ tracker/schema.sql      table definitions
 tests/                  offline tests using a saved sample response
 ```
 
-Tables: `holdings` (what you own), `prices` (one row per symbol per trading day, primary key `(symbol, date)` so re-fetching never duplicates), `fetch_log` (every API call and its result).
+Tables: `holdings` (what you own), `prices` (one row per symbol per trading day, primary key `(symbol, date)` so re-fetching never duplicates), `fetch_log` (every price API call and its result), `llm_log` (every AI request and its token use), `summaries` (saved AI text).
 
 ## Metrics
 
@@ -73,6 +87,7 @@ Portfolio-level history assumes today's share counts were held for the whole win
 ## Security
 
 - **Secrets:** the API key is read from `.env` (git-ignored) and never hard-coded. Error messages are redacted before they are printed or written to `fetch_log`, because HTTP library errors include the request URL and its `apikey` parameter.
+- **LLM key:** read from `.env`, sent in a request header (never the URL), redirects disabled, redacted from errors. The browser never receives it.
 - **SQL injection:** every query uses parameter binding (`?`); user input is never formatted into SQL.
 - **Input validation:** tickers must match `[A-Z0-9.-]`, 1–10 characters; share counts and cost basis must be positive numbers. Validation runs in the data layer, so every caller is covered.
 - **Network:** HTTPS only, 30-second timeout, response body checked for API error messages.
@@ -82,7 +97,7 @@ Portfolio-level history assumes today's share counts were held for the whole win
   - `SECRET_KEY` comes from `.env`; the app refuses to start without a key of at least 32 characters.
   - Every form carries a CSRF token stored in the signed session and checked with a constant-time compare; the session cookie is `HttpOnly` and `SameSite=Strict`.
   - Jinja autoescaping renders all user input as text. Charts are drawn as SVG on the server, so the Content-Security-Policy allows no scripts at all (`default-src 'none'`) and loads nothing from other sites.
-  - Also sends `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and `no-store`, caps request bodies at 16 KB, and shows a plain error page instead of a traceback.
+  - Also sends `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and `no-store`, caps request bodies at 16 KB, and shows a plain error page instead of a traceback. Requests with a `Host` other than `127.0.0.1` or `localhost` are refused (blocks DNS rebinding).
 - **Tests:** `tests/test_security.py` checks that the key never leaks, bad input is rejected, and injection strings are treated as data. `tests/test_web.py` checks CSRF rejection, escaping, headers, cookie flags and the startup key check.
 
 ## Notes

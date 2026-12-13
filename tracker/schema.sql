@@ -30,3 +30,22 @@ CREATE TABLE IF NOT EXISTS fetch_log (
     status      TEXT NOT NULL,             -- 'ok' or 'error'
     message     TEXT
 );
+
+-- One row per LLM request attempt. Used for the daily cap and to see token usage.
+CREATE TABLE IF NOT EXISTS llm_log (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    model         TEXT NOT NULL,
+    status        TEXT NOT NULL,           -- 'pending', 'ok', 'error' or 'rejected'
+    message       TEXT,
+    input_tokens  INTEGER,
+    output_tokens INTEGER
+);
+
+-- Saved AI summaries, keyed by a hash of the facts, so unchanged data costs no new call.
+CREATE TABLE IF NOT EXISTS summaries (
+    facts_hash  TEXT PRIMARY KEY,
+    model       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);

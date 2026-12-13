@@ -15,7 +15,7 @@ import secrets
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
-from tracker import analytics, charts, config, db
+from tracker import analytics, charts, config, db, summary
 
 CSP = (
     "default-src 'none'; style-src 'self'; img-src 'self'; "
@@ -27,7 +27,7 @@ MIN_SECRET_LENGTH = 32
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
-def create_app(db_path=None, secret_key=None) -> Flask:
+def create_app(db_path=None, secret_key=None, llm_key=None) -> Flask:
     secret_key = secret_key if secret_key is not None else config.SECRET_KEY
     if len(secret_key or "") < MIN_SECRET_LENGTH:
         raise RuntimeError(
@@ -35,6 +35,9 @@ def create_app(db_path=None, secret_key=None) -> Flask:
             "  python -c \"import secrets; print(secrets.token_hex(32))\"\n"
             "and add it to .env as SECRET_KEY=<value>"
         )
+
+    llm_key = llm_key if llm_key is not None else config.GEMINI_API_KEY
+    model = config.GEMINI_MODEL
 
     app = Flask(__name__)
     app.config.update(
@@ -102,12 +105,21 @@ def create_app(db_path=None, secret_key=None) -> Flask:
         holdings = db.list_holdings(conn)
         report = error = None
         value_chart = index_chart = None
+        ai_text = None
+        summary_paragraphs = []
         try:
             report = analytics.build_report(conn)
         except ValueError as exc:
             error = str(exc)
 
         if report:
+            facts = summary.build_facts(report)
+            # Loading the page never calls the API; it only shows a summary already saved.
+            ai_text = summary.cached_summary(conn, facts, model)
+            summary_paragraphs = (
+                [p.strip() for p in ai_text.split("\n") if p.strip()] if ai_text else summary.plain_summary(facts)
+            )
+
             shares = {h.symbol: h.shares for h in report.holdings}
             history = db.price_history(conn, list(shares))
             slots = {s: i + 1 for i, s in enumerate(sorted(shares))}
@@ -124,6 +136,8 @@ def create_app(db_path=None, secret_key=None) -> Flask:
         return render_template(
             "index.html", holdings=holdings, report=report, error=error,
             value_chart=value_chart, index_chart=index_chart,
+            summary_paragraphs=summary_paragraphs, is_ai=bool(ai_text), model=model,
+            llm_enabled=bool(llm_key), concentration_limit=analytics.CONCENTRATION_LIMIT,
         )
 
     @app.post("/holdings")
@@ -145,6 +159,19 @@ def create_app(db_path=None, secret_key=None) -> Flask:
             n = db.remove_holding(get_conn(), symbol)
             flash(f"Removed {symbol.upper()}." if n else f"{symbol.upper()} not found.", "ok")
         except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("index"))
+
+    @app.post("/summary")
+    def write_summary():
+        conn = get_conn()
+        try:
+            facts = summary.build_facts(analytics.build_report(conn))
+            summary.ai_summary(conn, facts, llm_key, model, config.LLM_DAILY_LIMIT)
+        except ValueError as exc:
+            flash(str(exc), "error")
+        except summary.SummaryError as exc:
+            app.logger.warning("AI summary failed: %s %s", exc, exc.detail)
             flash(str(exc), "error")
         return redirect(url_for("index"))
 

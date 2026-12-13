@@ -18,6 +18,7 @@ import statistics
 from dataclasses import dataclass
 
 TRADING_DAYS_PER_YEAR = 252
+CONCENTRATION_LIMIT = 0.40  # warn when one holding is a larger share than this
 
 
 # ---------- pure calculations ----------
@@ -99,6 +100,7 @@ class PortfolioStats:
     gain: float | None
     gain_pct: float | None
     holdings: list[HoldingStats]
+    trading_days: int = 0           # dates on which every holding has a price
 
 
 def build_report(conn) -> PortfolioStats:
@@ -154,4 +156,5 @@ def build_report(conn) -> PortfolioStats:
         day_return=p_rets[-1] if p_rets else None, period_return=total_return(pv[0], pv[-1]),
         volatility=annualized_volatility(p_rets), max_drawdown=max_drawdown(pv),
         total_cost=total_cost, gain=gain, gain_pct=gain_pct, holdings=rows,
+        trading_days=len(series),
     )

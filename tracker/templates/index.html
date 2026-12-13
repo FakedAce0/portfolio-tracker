@@ -16,9 +16,30 @@
   </section>
 
   {% set top = report.holdings[0] %}
-  {% if top.weight > 0.40 %}
+  {% if top.weight > concentration_limit %}
     <p class="flash warn" role="status"><strong>Concentration:</strong> {{ top.symbol }} is {{ '%.1f' % (top.weight * 100) }}% of the portfolio.</p>
   {% endif %}
+
+  <section>
+    <h2>Summary</h2>
+    {% if is_ai %}
+      <p class="muted">Written by {{ model }} from the numbers calculated above. AI can mix things up, so check it against the table. Not investment advice.</p>
+    {% else %}
+      <p class="muted">Written by code from the calculated numbers (no AI).</p>
+    {% endif %}
+    {% for paragraph in summary_paragraphs %}
+      <p>{{ paragraph }}</p>
+    {% endfor %}
+    {% if llm_enabled and not is_ai %}
+      <form method="post" action="{{ url_for('write_summary') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Write AI summary</button>
+      </form>
+      <p class="muted">Sends tickers and percentages to Google's free Gemini tier, which may use them to improve its products. No share counts or dollar amounts are sent.</p>
+    {% elif not llm_enabled and not is_ai %}
+      <p class="muted">For an AI-written version, add GEMINI_API_KEY to .env and restart.</p>
+    {% endif %}
+  </section>
 
   {% if value_chart %}
   <section>
