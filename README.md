@@ -119,11 +119,13 @@ The check cannot catch every mistake. A figure paired with the wrong stock in lo
 | Metric | Definition |
 |---|---|
 | 1-day return | Last close / previous close − 1 |
-| Period return | Last close / first stored close − 1 |
+| Period return | Last close / first close in the window − 1 |
 | Volatility (annualized) | Sample standard deviation of daily returns × √252 |
 | Max drawdown | Worst peak-to-trough fall in the period |
 | Weight | Position value / total portfolio value |
 | Vs cost | Market value / (shares × cost per share) − 1 |
+
+Every figure uses the same window: the dates on which every holding has a price. If one stock's prices are more recent than another's, the dashboard shows figures as of the latest shared date until you fetch again.
 
 Portfolio volatility is usually lower than the average of the individual stocks, because they don't all move together. This is the effect of diversification.
 

@@ -120,18 +120,13 @@ def create_app(db_path=None, secret_key=None, llm_key=None) -> Flask:
                 [p.strip() for p in ai_text.split("\n") if p.strip()] if ai_text else summary.plain_summary(facts)
             )
 
-            shares = {h.symbol: h.shares for h in report.holdings}
-            history = db.price_history(conn, list(shares))
-            slots = {s: i + 1 for i, s in enumerate(sorted(shares))}
-            series = analytics.portfolio_value_series(history, shares)
+            series = list(zip(report.dates, report.values))
             value_chart = charts.line_chart({"Portfolio": series}, fmt=lambda v: f"${v:,.0f}")
-            if len(shares) <= charts.MAX_SERIES:
-                window = {d for d, _ in series}
-                idx = {
-                    s: charts.indexed([(d, history[s][d]) for d in sorted(window)])
-                    for s in sorted(shares)
-                }
-                index_chart = charts.line_chart(idx, fmt=lambda v: f"{v:.0f}", slots=slots)
+            if len(report.holdings) <= charts.MAX_SERIES:
+                symbols = sorted(h.symbol for h in report.holdings)
+                slots = {s: i + 1 for i, s in enumerate(symbols)}
+                idx = {h.symbol: charts.indexed(list(zip(report.dates, h.closes))) for h in report.holdings}
+                index_chart = charts.line_chart(dict(sorted(idx.items())), fmt=lambda v: f"{v:.0f}", slots=slots)
 
         return render_template(
             "index.html", holdings=holdings, report=report, error=error,

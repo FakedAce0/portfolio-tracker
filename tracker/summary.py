@@ -116,8 +116,8 @@ def build_facts(report: PortfolioStats) -> dict:
     if len(holdings) > len(shown):
         facts["smaller_holdings_not_listed"] = len(holdings) - len(shown)
 
-    if len({h.last_date for h in holdings}) > 1:
-        facts["note"] = "Holdings have prices up to different dates."
+    if report.newer_prices:
+        facts["note"] = f"Figures are as of {report.end_date}, the latest date every holding has a price."
     return facts
 
 
@@ -152,7 +152,7 @@ def plain_summary(facts: dict) -> list[str]:
 
     paragraphs = [moves, risk, " ".join(swings)]
     if "note" in facts:
-        paragraphs.append(facts["note"] + " Run 'python cli.py fetch' to update them.")
+        paragraphs.append(facts["note"] + " Run 'python cli.py fetch' to update all of them.")
     return paragraphs
 
 

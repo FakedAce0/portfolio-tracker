@@ -1,4 +1,4 @@
-"""Tests for milestone 2. Expected values are worked out by hand in the comments."""
+"""Analytics tests: returns, volatility, drawdown, allocation and the report. Expected values are worked out by hand in the comments."""
 import math
 
 import pytest
@@ -113,4 +113,43 @@ def test_report_without_cost_basis_skips_gains(conn):
 def test_report_errors_without_prices(conn):
     db.upsert_holding(conn, "AAA", 1)
     with pytest.raises(ValueError, match="fetch"):
+        a.build_report(conn)
+
+
+def test_holding_stats_use_the_shared_window(conn):
+    # AAA has 4 days of prices, BBB only the last 2. Every figure must use those 2 days,
+    # so each row covers the same dates as the portfolio total.
+    db.upsert_holding(conn, "AAA", 1)
+    db.upsert_holding(conn, "BBB", 1)
+    db.save_prices(conn, "AAA", _bars([10, 20, 30, 33]))
+    db.save_prices(conn, "BBB", [{**b, "date": f"2026-12-0{i + 3}"} for i, b in enumerate(_bars([50, 45]))])
+
+    rep = a.build_report(conn)
+    aaa = next(h for h in rep.holdings if h.symbol == "AAA")
+
+    assert (rep.start_date, rep.end_date, rep.trading_days) == ("2026-12-03", "2026-12-04", 2)
+    assert aaa.period_return == pytest.approx(0.10)   # 30 -> 33, not 10 -> 33
+    assert rep.period_return == pytest.approx(78 / 80 - 1)
+    assert rep.newer_prices == []
+
+
+def test_figures_are_as_of_the_latest_shared_date(conn):
+    db.upsert_holding(conn, "AAA", 1)
+    db.upsert_holding(conn, "BBB", 1)
+    db.save_prices(conn, "AAA", _bars([10, 11, 12]))
+    db.save_prices(conn, "BBB", _bars([20, 21]))     # missing the latest day
+
+    rep = a.build_report(conn)
+
+    assert rep.end_date == "2026-12-02"
+    assert rep.market_value == pytest.approx(11 + 21)
+    assert rep.newer_prices == ["AAA"]
+
+
+def test_holdings_with_no_shared_dates_get_a_clear_error(conn):
+    db.upsert_holding(conn, "AAA", 1)
+    db.upsert_holding(conn, "BBB", 1)
+    db.save_prices(conn, "AAA", _bars([10, 11]))
+    db.save_prices(conn, "BBB", [{**b, "date": f"2026-11-0{i + 1}"} for i, b in enumerate(_bars([20, 21]))])
+    with pytest.raises(ValueError, match="in common"):
         a.build_report(conn)

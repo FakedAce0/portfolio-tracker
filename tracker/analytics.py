@@ -10,12 +10,15 @@ Conventions
   sqrt(252) (about 252 trading days per year).
 - Portfolio history assumes today's share counts were held for the whole window,
   i.e. "how would my current portfolio have behaved over the last ~100 days".
+- Every figure, for each holding and for the portfolio, uses the same window: the
+  dates on which every holding has a price. That keeps the table's rows comparable
+  with each other and with the total.
 """
 from __future__ import annotations
 
 import math
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TRADING_DAYS_PER_YEAR = 252
 CONCENTRATION_LIMIT = 0.40  # warn when one holding is a larger share than this
@@ -85,6 +88,7 @@ class HoldingStats:
     cost_basis: float | None = None
     gain: float | None = None       # unrealized $ vs cost basis
     gain_pct: float | None = None
+    closes: list[float] = field(default_factory=list, repr=False)  # one per window date
 
 
 @dataclass
@@ -101,33 +105,42 @@ class PortfolioStats:
     gain_pct: float | None
     holdings: list[HoldingStats]
     trading_days: int = 0           # dates on which every holding has a price
+    dates: list[str] = field(default_factory=list, repr=False)     # the window
+    values: list[float] = field(default_factory=list, repr=False)  # portfolio value per date
+    newer_prices: list[str] = field(default_factory=list)          # symbols with prices after end_date
 
 
 def build_report(conn) -> PortfolioStats:
     from tracker import db  # local import keeps the pure functions free of DB code
 
     holdings = {r["symbol"]: r for r in db.list_holdings(conn)}
-    history = db.price_history(conn, list(holdings))
-    missing = [s for s in holdings if len(history.get(s, {})) < 2]
     if not holdings:
         raise ValueError("No holdings yet. Add one with: python cli.py add AAPL 10")
+    history = db.price_history(conn, list(holdings))
+    missing = [s for s in holdings if len(history[s]) < 2]
     if missing:
         raise ValueError(f"Not enough price data for {', '.join(missing)}. Run: python cli.py fetch")
+
+    shares = {s: h["shares"] for s, h in holdings.items()}
+    series = portfolio_value_series(history, shares)
+    if len(series) < 2:
+        raise ValueError("Your holdings have fewer than 2 price dates in common. Run: python cli.py fetch")
+    dates = [d for d, _ in series]
+    pv = [v for _, v in series]
 
     values = {}
     rows = []
     for sym, h in holdings.items():
-        dates = sorted(history[sym])
         closes = [history[sym][d] for d in dates]
         rets = daily_returns(closes)
         mv = h["shares"] * closes[-1]
         values[sym] = mv
         stats = HoldingStats(
             symbol=sym, shares=h["shares"], last_date=dates[-1], last_close=closes[-1],
-            market_value=mv, weight=0.0, day_return=rets[-1] if rets else None,
+            market_value=mv, weight=0.0, day_return=rets[-1],
             period_return=total_return(closes[0], closes[-1]),
             volatility=annualized_volatility(rets), max_drawdown=max_drawdown(closes),
-            cost_basis=h["cost_basis"],
+            cost_basis=h["cost_basis"], closes=closes,
         )
         if h["cost_basis"]:
             cost = h["shares"] * h["cost_basis"]
@@ -140,8 +153,6 @@ def build_report(conn) -> PortfolioStats:
         r.weight = weights[r.symbol]
     rows.sort(key=lambda r: r.market_value, reverse=True)
 
-    series = portfolio_value_series(history, {s: h["shares"] for s, h in holdings.items()})
-    pv = [v for _, v in series]
     p_rets = daily_returns(pv)
     total_value = sum(values.values())
 
@@ -152,9 +163,10 @@ def build_report(conn) -> PortfolioStats:
         gain_pct = total_value / total_cost - 1
 
     return PortfolioStats(
-        market_value=total_value, start_date=series[0][0], end_date=series[-1][0],
-        day_return=p_rets[-1] if p_rets else None, period_return=total_return(pv[0], pv[-1]),
+        market_value=total_value, start_date=dates[0], end_date=dates[-1],
+        day_return=p_rets[-1], period_return=total_return(pv[0], pv[-1]),
         volatility=annualized_volatility(p_rets), max_drawdown=max_drawdown(pv),
         total_cost=total_cost, gain=gain, gain_pct=gain_pct, holdings=rows,
-        trading_days=len(series),
+        trading_days=len(dates), dates=dates, values=pv,
+        newer_prices=sorted(s for s in holdings if max(history[s]) > dates[-1]),
     )
