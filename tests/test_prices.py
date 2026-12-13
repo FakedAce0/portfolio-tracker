@@ -1,4 +1,4 @@
-"""Tests for milestone 1: parsing the API response and storing it in SQL.
+"""Price data tests: parsing the API response and storing it in SQLite.
 
 These use a saved sample response, so they run offline and don't spend API calls.
 """
