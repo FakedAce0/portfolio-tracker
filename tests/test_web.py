@@ -192,3 +192,16 @@ def test_indexed_starts_at_100():
 def test_money_filter_puts_sign_before_dollar(app):
     money = app.jinja_env.filters["money"]
     assert money(-1019.84) == "-$1,019.84" and money(5) == "$5.00" and money(None) == "–"
+
+
+def test_foreign_host_header_is_rejected(client):
+    # DNS rebinding: a malicious site points its own domain at 127.0.0.1.
+    resp = client.get("/", headers={"Host": "evil.example:5000"})
+    assert resp.status_code == 400
+    assert client.get("/", headers={"Host": "127.0.0.1:5000"}).status_code == 200
+
+
+def test_non_ascii_csrf_token_is_rejected_not_crashed(client):
+    client.get("/")
+    resp = client.post("/holdings", data={"csrf_token": "é", "symbol": "A", "shares": "1"})
+    assert resp.status_code == 400

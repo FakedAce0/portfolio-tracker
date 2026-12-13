@@ -22,6 +22,9 @@ CSP = (
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 MIN_SECRET_LENGTH = 32
+# Only answer requests addressed to this machine by name. Blocks DNS rebinding,
+# where a malicious site points its own domain at 127.0.0.1 to reach the app.
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
 def create_app(db_path=None, secret_key=None) -> Flask:
@@ -56,6 +59,13 @@ def create_app(db_path=None, secret_key=None) -> Flask:
         if conn is not None:
             conn.close()
 
+    # ---------- Host check (runs before CSRF) ----------
+
+    @app.before_request
+    def check_host():
+        if request.host.rsplit(":", 1)[0] not in ALLOWED_HOSTS:
+            return "Invalid host", 400, {"Content-Type": "text/plain; charset=utf-8"}
+
     # ---------- CSRF ----------
 
     def csrf_token() -> str:
@@ -70,7 +80,7 @@ def create_app(db_path=None, secret_key=None) -> Flask:
         if request.method == "POST":
             sent = request.form.get("csrf_token", "")
             expected = session.get("csrf", "")
-            if not expected or not hmac.compare_digest(sent, expected):
+            if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
                 abort(400, "Invalid or missing CSRF token. Reload the page and try again.")
 
     # ---------- security headers ----------
