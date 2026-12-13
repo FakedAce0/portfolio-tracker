@@ -33,7 +33,7 @@ def upsert_holding(conn, symbol: str, shares: float, cost_basis: float | None = 
         ON CONFLICT(symbol) DO UPDATE SET shares = excluded.shares,
                                           cost_basis = excluded.cost_basis
         """,
-        (symbol.upper(), shares, cost_basis),
+        (symbol, shares, cost_basis),
     )
     conn.commit()
 
@@ -106,11 +106,3 @@ def price_history(conn, symbols: list[str]) -> dict[str, dict[str, float]]:
         history[r["symbol"]][r["date"]] = r["close"]
     return history
 
-
-def price_counts(conn) -> list[sqlite3.Row]:
-    return conn.execute(
-        """
-        SELECT symbol, COUNT(*) AS days, MIN(date) AS first, MAX(date) AS last
-        FROM prices GROUP BY symbol ORDER BY symbol
-        """
-    ).fetchall()

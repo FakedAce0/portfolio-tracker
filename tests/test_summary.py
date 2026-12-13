@@ -5,7 +5,7 @@ import re
 import pytest
 import requests
 
-from tracker import analytics, config, db, gemini, summary
+from tracker import analytics, config, db, summary
 from tracker.web import create_app
 
 KEY = "test-gemini-key-123456"
@@ -344,6 +344,8 @@ def test_summary_post_requires_csrf(path, api):
     assert api.calls == []
 
 
-def test_bad_limit_setting_falls_back(monkeypatch):
+def test_bad_number_settings_fall_back(monkeypatch):
     monkeypatch.setenv("LLM_DAILY_LIMIT", "lots")
-    assert config._int_setting("LLM_DAILY_LIMIT", 20) == 20
+    monkeypatch.setenv("REQUEST_PAUSE_SECONDS", "slow")
+    assert config._number_setting("LLM_DAILY_LIMIT", 20, int) == 20
+    assert config._number_setting("REQUEST_PAUSE_SECONDS", 12.0) == 12.0
