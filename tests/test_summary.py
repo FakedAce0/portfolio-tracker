@@ -261,6 +261,40 @@ def test_api_failures_are_handled_and_never_leak_the_key(conn, facts, api, respo
     assert KEY not in str(err.value) + err.value.detail + logged
 
 
+# ---------- "-ing" verb forms ----------
+
+@pytest.mark.parametrize("text", [
+    "AAPL rising 5.77%.",
+    "AAPL gaining 5.77%.",
+    "AAPL climbing by 5.77%.",
+    "AAPL increasing 5.77%.",
+    "AAPL jumping 5.77%.",
+    "MSFT falling 2.93%.",
+    "MSFT dropping 2.93%.",
+    "MSFT declining 2.93%.",
+    "MSFT losing 2.93%.",
+    "MSFT sliding by 2.93%.",
+    "MSFT shares Falling 2.93%.",
+])
+def test_ing_forms_with_the_right_figure_pass(facts, text):
+    assert summary.check_numbers(text, facts) is None
+
+
+@pytest.mark.parametrize("word", ["falling", "dropping", "declining", "losing", "sliding"])
+def test_ing_fall_of_a_rise_is_reversed(facts, word):
+    assert "reversed" in summary.check_numbers(f"AAPL was {word} 5.77%.", facts)
+
+
+@pytest.mark.parametrize("word", ["rising", "gaining", "climbing", "increasing", "jumping"])
+def test_ing_rise_of_a_fall_is_reversed(facts, word):
+    assert "reversed" in summary.check_numbers(f"MSFT was {word} 2.93%.", facts)
+
+
+@pytest.mark.parametrize("text", ["AAPL falling 2.93%.", "MSFT rising 5.77%.", "The portfolio dropping 2.93%."])
+def test_ing_move_on_the_wrong_subject_is_rejected(facts, text):
+    assert "not" in (summary.check_numbers(text, facts) or "")
+
+
 # ---------- web page ----------
 
 def _client(path, key):

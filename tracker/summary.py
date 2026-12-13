@@ -160,9 +160,11 @@ def plain_summary(facts: dict) -> list[str]:
 
 _NUMBER = re.compile(r"(\d+(?:,\d{3})*(?:\.\d+)?)(\s*(?:%|percent\b))?", re.IGNORECASE)
 _FIGURE = r"(\d+(?:\.\d+)?)\s*(?:%|percent\b)"
-_VERBS = "rose|gained|climbed|increased|jumped|up|fell|lost|dropped|declined|slid|down"
+_VERBS = ("rose|rising|gained|gaining|climbed|climbing|increased|increasing|jumped|jumping|up|"
+          "fell|falling|lost|losing|dropped|dropping|declined|declining|slid|sliding|down")
 _NOUNS = "rise|gain|increase|jump|fall|drop|decline|loss"
-_UP_WORDS = {"rose", "gained", "climbed", "increased", "jumped", "up", "rise", "gain", "increase", "jump"}
+_UP_WORDS = {"rose", "rising", "gained", "gaining", "climbed", "climbing", "increased", "increasing",
+             "jumped", "jumping", "up", "rise", "gain", "increase", "jump"}
 # "fell 2.93%", "up by 2.93%", "a rise of 2.93%"
 _WORD_THEN_FIGURE = re.compile(rf"\b({_VERBS}|{_NOUNS})\s+(?:by\s+|of\s+)?{_FIGURE}", re.IGNORECASE)
 # "a 2.93% gain"
