@@ -85,6 +85,21 @@ def latest_prices(conn) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def price_history(conn, symbols: list[str]) -> dict[str, dict[str, float]]:
+    """Closing prices as {symbol: {date: close}} for the given symbols."""
+    history: dict[str, dict[str, float]] = {s: {} for s in symbols}
+    if not symbols:
+        return history
+    placeholders = ",".join("?" * len(symbols))
+    rows = conn.execute(
+        f"SELECT symbol, date, close FROM prices WHERE symbol IN ({placeholders}) ORDER BY date",
+        symbols,
+    )
+    for r in rows:
+        history[r["symbol"]][r["date"]] = r["close"]
+    return history
+
+
 def price_counts(conn) -> list[sqlite3.Row]:
     return conn.execute(
         """

@@ -8,12 +8,13 @@ Usage:
     python cli.py fetch                     Fetch daily prices for every holding
     python cli.py fetch MSFT                Fetch one symbol
     python cli.py show                      Latest close and market value per holding
+    python cli.py stats                     Returns, volatility, drawdown and allocation
 """
 import argparse
 import sys
 import time
 
-from tracker import config, db
+from tracker import analytics, config, db
 from tracker.alpha_vantage import AlphaVantageError, fetch_daily, parse_daily
 
 
@@ -77,6 +78,35 @@ def cmd_show(conn, args):
     print(f"{'TOTAL':<42}{total:>13,.2f}")
 
 
+def _pct(x, sign=True):
+    if x is None:
+        return "-"
+    return f"{x * 100:+.2f}%" if sign else f"{x * 100:.2f}%"
+
+
+def cmd_stats(conn, args):
+    try:
+        rep = analytics.build_report(conn)
+    except ValueError as exc:
+        print(exc)
+        return
+    print(f"Window: {rep.start_date} to {rep.end_date}\n")
+    print(f"{'SYMBOL':<8}{'VALUE':>12}{'WEIGHT':>9}{'1-DAY':>9}{'PERIOD':>10}"
+          f"{'VOL(ANN)':>10}{'MAX DD':>9}{'VS COST':>10}{'GAIN $':>12}")
+    for h in rep.holdings:
+        gain = "-" if h.gain is None else f"{h.gain:,.2f}"
+        print(f"{h.symbol:<8}{h.market_value:>12,.2f}{h.weight * 100:>8.1f}%{_pct(h.day_return):>9}"
+              f"{_pct(h.period_return):>10}{_pct(h.volatility, sign=False):>10}{_pct(h.max_drawdown):>9}"
+              f"{_pct(h.gain_pct):>10}{gain:>12}")
+    gain = "-" if rep.gain is None else f"{rep.gain:,.2f}"
+    print(f"{'TOTAL':<8}{rep.market_value:>12,.2f}{100:>8.1f}%{_pct(rep.day_return):>9}"
+          f"{_pct(rep.period_return):>10}{_pct(rep.volatility, sign=False):>10}{_pct(rep.max_drawdown):>9}"
+          f"{_pct(rep.gain_pct):>10}{gain:>12}")
+    top = rep.holdings[0]
+    if top.weight > 0.40:
+        print(f"\nConcentration: {top.symbol} is {top.weight * 100:.1f}% of the portfolio.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Portfolio tracker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -100,6 +130,7 @@ def main(argv=None):
     p.set_defaults(func=cmd_fetch)
 
     sub.add_parser("show").set_defaults(func=cmd_show)
+    sub.add_parser("stats").set_defaults(func=cmd_stats)
 
     args = parser.parse_args(argv)
     conn = db.connect(config.DB_PATH)
